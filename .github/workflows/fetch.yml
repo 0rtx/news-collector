@@ -20,8 +20,11 @@ jobs:
         with:
           python-version: "3.12"
       - name: 抓取新闻数据
+        id: fetch
         run: python scripts/fetch_data.py
+        continue-on-error: true
       - name: 提交数据
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -32,3 +35,6 @@ jobs:
             git commit -m "chore: 更新新闻数据"
             git push
           fi
+      - name: 标记采集失败
+        if: steps.fetch.outcome == 'failure'
+        run: exit 1
