@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f2f5f5">
   <title>财经快讯 · 市场资讯终端</title>
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <header class="topbar">
@@ -25,8 +25,14 @@
     </div>
   </header>
 
+  <nav class="section-nav" id="section-nav" role="tablist" aria-label="资讯栏目">
+    <button class="section-tab active" type="button" role="tab" id="tab-news" aria-controls="panel-news" aria-selected="true" data-section="news-panel">7×24 快讯</button>
+    <button class="section-tab" type="button" role="tab" id="tab-important" aria-controls="panel-important" aria-selected="false" data-section="important-panel">市场热度</button>
+    <button class="section-tab" type="button" role="tab" id="tab-company" aria-controls="panel-company" aria-selected="false" data-section="company-panel">公司快讯</button>
+  </nav>
+
   <main>
-    <section class="panel important-panel">
+    <section class="panel important-panel" id="panel-important" role="tabpanel" aria-labelledby="tab-important">
       <div class="panel-head">
         <div class="panel-title"><h2>市场热度</h2><span class="panel-sub">财联社 · 近24小时阅读量</span></div>
         <span class="badge">热度排行</span>
@@ -35,7 +41,7 @@
       <div class="important" id="important"></div>
     </section>
 
-    <section class="panel company-panel">
+    <section class="panel company-panel" id="panel-company" role="tabpanel" aria-labelledby="tab-company">
       <div class="panel-head">
         <div class="panel-title"><h2>公司快讯</h2><span class="panel-sub">新浪财经 · 公司标签</span></div>
         <span class="updated" id="company-updated">--</span>
@@ -43,7 +49,7 @@
       <div class="news" id="company"></div>
     </section>
 
-    <section class="panel news-panel">
+    <section class="panel news-panel" id="panel-news" role="tabpanel" aria-labelledby="tab-news">
       <div class="panel-head">
         <div class="panel-title"><h2>7×24 快讯</h2><span class="panel-sub">新浪财经 · 36氪 · 金十数据 · 近24小时</span></div>
         <span class="updated" id="news-updated">--</span>
@@ -78,6 +84,6 @@
   </aside>
 
   <script src="snapshot.js?v=1"></script>
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

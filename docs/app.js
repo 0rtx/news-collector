@@ -435,6 +435,38 @@ function tickClock() {
   $('clock').textContent = `本地 ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
+function initSectionNav() {
+  const nav = $('section-nav');
+  const tabs = Array.from(nav.querySelectorAll('.section-tab'));
+  const panels = tabs.map((tab) => document.querySelector('.' + tab.dataset.section));
+
+  function activate(index) {
+    document.documentElement.classList.add('section-nav-ready');
+    tabs.forEach((tab, i) => {
+      const active = i === index;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+      panels[i].classList.toggle('mobile-active', active);
+    });
+  }
+
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => activate(index));
+    tab.addEventListener('keydown', (event) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === 'Home' ? 0
+        : event.key === 'End' ? tabs.length - 1
+          : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+      activate(next);
+      tabs[next].focus();
+    });
+  });
+
+  activate(0);
+}
+
 function init() {
   document.addEventListener('click', onFavClick);
   $('refresh-btn').addEventListener('click', () => {
@@ -467,6 +499,7 @@ function init() {
   });
   renderFavs();
   updateFavBadge();
+  initSectionNav();
   refreshAll();
   tickClock();
   setInterval(refreshAll, 600000);
