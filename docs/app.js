@@ -9,6 +9,10 @@ let companyShown = 0;
 let otherShown = 0;
 const NEWS_CHUNK = 100;
 let currentFilter = '全部';
+const STALE_MS = 25 * 60 * 1000;
+const REPO_DATA = 'https://raw.githubusercontent.com/0rtx/news-collector/main/docs/data/';
+let runningRefresh;
+let activeDrawer;
 
 const $ = (id) => document.getElementById(id);
 
@@ -16,6 +20,15 @@ function esc(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function safeLink(value) {
+  try {
+    const url = new URL(value);
+    return /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.href : '';
+  } catch {
+    return '';
+  }
 }
 
 function loadFavs() {
@@ -59,16 +72,19 @@ function formatUpdated(value) {
   return match ? `北京时间 ${match[1]}-${match[2]} ${match[3]}` : '更新时间未知';
 }
 
+function timestamp(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)
+    ? Date.parse(value.replace(' ', 'T') + '+08:00') || 0 : 0;
+}
+
 function updatedLabel(data, count) {
-  const timestamp = data && data.updated
-    ? new Date(`${data.updated.replace(' ', 'T')}+08:00`).getTime()
-    : NaN;
-  const age = Number.isFinite(timestamp) ? Date.now() - timestamp : Infinity;
-  const failed = data && data.status === 'error';
+  const delayed = Date.now() - timestamp(data?.updated) > STALE_MS;
+  const state = data?.status === 'error' ? ' · 采集失败'
+    : data?.status === 'partial' ? ' · 部分更新' : delayed ? ' · 更新延迟' : '';
   const element = document.createElement('span');
-  element.textContent = `${count} 条 · ${formatUpdated(data && data.updated)}${failed ? ' · 采集失败' : ''}`;
-  element.title = failed && data.last_error ? `上次采集失败：${data.last_error}` : '';
-  element.className = `updated${age > 30 * 60 * 1000 || failed ? ' is-stale' : ''}`;
+  element.textContent = `${count} 条 · 采集于 ${formatUpdated(data?.updated)}${state}`;
+  element.title = data?.last_error || '';
+  element.className = `updated${state ? ' is-stale' : ''}`;
   return element;
 }
 
@@ -89,9 +105,19 @@ function starHtml(item) {
 }
 
 async function fetchJSON(path) {
-  const res = await fetch(path + '?t=' + Date.now());
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  return res.json();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6500);
+  try {
+    const res = await fetch(path + '?t=' + Date.now(), { cache: 'no-store', signal: controller.signal });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (!Array.isArray(data?.items) || !timestamp(data.updated || data.last_attempt)) {
+      throw new Error('数据格式无效');
+    }
+    return data;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function renderImportant(data) {
@@ -102,7 +128,7 @@ function renderImportant(data) {
     box.innerHTML = '<div class="empty">暂无数据，请稍后刷新</div>';
   }
   items.forEach((it, i) => {
-    const item = { fid: 'cls:' + it.id, id: it.id, src: '财联社', text: it.text, time: it.time, url: it.url || '' };
+    const item = { fid: 'cls:' + it.id, id: it.id, src: '财联社', text: it.text, time: it.time, url: safeLink(it.url) };
     itemRegistry[item.fid] = item;
     let lvl = '';
     if (it.level === 'A') lvl = '<span class="lvl-tag">重磅</span>';
@@ -123,7 +149,7 @@ function renderImportant(data) {
 }
 
 function buildNewsItem(it, isNew) {
-  const item = { fid: 'sina:' + it.id, id: it.id, src: it.source || '新浪财经', text: it.text, time: it.time, url: it.url || '' };
+  const item = { fid: 'sina:' + it.id, id: it.id, src: it.source || '新浪财经', text: it.text, time: it.time, url: safeLink(it.url) };
   itemRegistry[item.fid] = item;
   const div = document.createElement('div');
   div.className = 'news-item' + (isNew ? ' fresh' : '');
@@ -253,8 +279,8 @@ function renderNews(data) {
   newsOther = items.filter((it) => !hasTag(it, '公司'));
   otherShown = 0;
   $('news').innerHTML = '';
-  appendOtherChunk();
   renderNewsFilters();
+  appendOtherChunk();
   setUpdated('news-updated', data, newsOther.length);
 }
 
@@ -262,22 +288,34 @@ function renderAnn(data) {
   const items = (data && data.items) || [];
   const box = $('announcements');
   box.innerHTML = '';
+  if (!items.length) {
+    box.innerHTML = '<div class="empty">当前没有可显示的公告</div>';
+  }
+  const fragment = document.createDocumentFragment();
   for (const it of items) {
-    const item = { fid: 'ann:' + it.id, id: it.id, src: '公告', text: it.title, time: it.date, url: it.url || '' };
+    const code = String(it.code || '');
+    const id = String(it.id || '');
+    const url = /^\d{6}$/.test(code) && /^AN\d+$/.test(id)
+      ? `https://data.eastmoney.com/notices/detail/${code}/${id}.html` : safeLink(it.url);
+    const title = String(it.title || '').trim()
+      || [it.name, it.category || '公司公告'].filter(Boolean).join(' · ');
+    const item = { fid: 'ann:' + it.id, id: it.id, src: '公告', text: title, time: it.time || it.date, url };
     itemRegistry[item.fid] = item;
     const div = document.createElement('div');
     div.className = 'ann-item';
-    const title = item.url ? `<a href="${esc(item.url)}" target="_blank" rel="noopener">${esc(item.title)}</a>` : esc(item.title);
+    const titleLink = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(title)}</a>` : esc(title);
+    const openLink = url ? `<a class="ann-open" href="${esc(url)}" target="_blank" rel="noopener" aria-label="${esc('查看公告原文：' + title)}">查看公告 ↗</a>` : '';
     const cat = it.category ? `<span class="ann-cat">${esc(it.category)}</span>` : '';
     div.innerHTML = `
-      <div class="ann-date">${esc((it.date || '').slice(5))}</div>
+      ${newsTimeHtml(item.time)}
       <div class="ann-body">
-        <div class="ann-title">${title}</div>
-        <div class="ann-meta"><span class="ann-company">${esc(it.name)} ${esc(it.code)}</span>${cat}</div>
+        <div class="ann-title">${titleLink}</div>
+        <div class="ann-meta"><span class="ann-company">${esc(it.name)} ${esc(code)}</span>${cat}${openLink}</div>
       </div>
       ${starHtml(item)}`;
-    box.appendChild(div);
+    fragment.appendChild(div);
   }
+  box.appendChild(fragment);
   setUpdated('ann-updated', data, items.length);
 }
 
@@ -289,11 +327,11 @@ function renderFavs() {
     return;
   }
   for (const f of favs.slice().reverse()) {
-    const item = { fid: f.fid, id: f.id, src: f.src, text: f.text, time: f.time, url: f.url || '' };
+    const item = { fid: f.fid, id: f.id, src: f.src, text: f.text, time: f.time, url: safeLink(f.url) };
     itemRegistry[item.fid] = item;
     const div = document.createElement('div');
     div.className = 'news-item';
-    const text = f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.text)}</a>` : esc(f.text);
+    const text = item.url ? `<a href="${esc(item.url)}" target="_blank" rel="noopener">${esc(f.text)}</a>` : esc(f.text);
     div.innerHTML = `
       ${newsTimeHtml(f.time)}
       <div class="news-body"><div class="news-text">${text}<span class="news-src">${esc(f.src)}</span></div></div>
@@ -332,101 +370,118 @@ function updateFavBadge() {
   $('fav-count-head').textContent = n + ' 条';
 }
 
-function openDrawer() {
-  renderFavs();
-  $('fav-drawer').classList.add('open');
+function openDrawer(id, toggle, close) {
+  if (activeDrawer) closeDrawer(false);
+  const drawer = $(id);
+  activeDrawer = { drawer, toggle: $(toggle) };
+  drawer.inert = false;
+  drawer.setAttribute('aria-hidden', 'false');
+  drawer.classList.add('open');
+  activeDrawer.toggle.setAttribute('aria-expanded', 'true');
   $('drawer-overlay').classList.add('open');
+  document.body.classList.add('drawer-visible');
+  $(close).focus();
 }
 
-function openAnnDrawer() {
-  $('ann-drawer').classList.add('open');
-  $('drawer-overlay').classList.add('open');
-}
-
-function closeDrawer() {
-  $('fav-drawer').classList.remove('open');
-  $('ann-drawer').classList.remove('open');
+function closeDrawer(restoreFocus = true) {
+  if (!activeDrawer) return;
+  const { drawer, toggle } = activeDrawer;
+  activeDrawer = null;
+  toggle.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) toggle.focus();
+  drawer.classList.remove('open');
+  drawer.setAttribute('aria-hidden', 'true');
+  drawer.inert = true;
   $('drawer-overlay').classList.remove('open');
+  document.body.classList.remove('drawer-visible');
 }
 
-function setConnection(sources) {
-  const pill = $('connection');
-  if (!pill) return;
-  const failed = sources.filter((source) => !source.fallback && (source.error || (source.data && source.data.status === 'error')));
-  const fallback = sources.filter((source) => source.fallback);
-  const ages = sources.map((source) => {
-    const updated = source.data && source.data.updated;
-    const timestamp = updated ? new Date(`${updated.replace(' ', 'T')}+08:00`).getTime() : NaN;
-    return Number.isFinite(timestamp) ? Date.now() - timestamp : Infinity;
-  });
-  const stale = ages.some((age) => age > 30 * 60 * 1000);
-  if (failed.length) {
-    pill.textContent = failed.length === sources.length ? '数据读取失败' : '部分来源采集失败';
-    pill.title = failed.map((source) => source.name).join('、');
-    pill.className = 'status-pill err';
-  } else if (fallback.length) {
-    pill.textContent = '使用离线快照';
-    pill.title = fallback.map((source) => source.name).join('、') + '暂时不可用，当前显示最近一次有效数据';
-    pill.className = 'status-pill stale';
-  } else if (stale) {
-    pill.textContent = '数据已过期';
-    pill.title = '至少一个来源超过 30 分钟未成功更新';
-    pill.className = 'status-pill stale';
-  } else {
-    pill.textContent = '数据更新正常';
-    pill.title = '三个来源均在 30 分钟内更新';
-    pill.className = 'status-pill ok';
-  }
+const sources = [
+  { key: 'cls', name: '市场热度', render: renderImportant, boxes: ['important'], labels: ['cls-updated'] },
+  { key: 'news', name: '财经快讯', render: (data) => { renderCompany(data); renderNews(data); }, boxes: ['news', 'company'], labels: ['news-updated', 'company-updated'] },
+  { key: 'ann', name: '公司公告', render: renderAnn, boxes: ['announcements'], labels: ['ann-updated'] },
+];
+
+function compareData(left, right) {
+  return timestamp(left?.updated) - timestamp(right?.updated)
+    || timestamp(left?.last_attempt) - timestamp(right?.last_attempt);
 }
 
-async function refreshAll() {
-  const sources = [
-    { name: '财联社', path: 'data/cls.json', render: renderImportant, empty: 'important', updated: 'cls-updated' },
-    { name: '新浪财经', path: 'data/news.json', render: (data) => { renderCompany(data); renderNews(data); }, empty: 'news', updated: 'news-updated' },
-    { name: '东方财富公告', path: 'data/ann.json', render: renderAnn, empty: 'announcements', updated: 'ann-updated' },
-  ];
+function seedSnapshots() {
   for (const source of sources) {
-    const key = source.name === '财联社' ? 'cls' : source.name === '新浪财经' ? 'news' : 'ann';
-    const snapshot = window.__NEWS_SNAPSHOT__ && window.__NEWS_SNAPSHOT__[key];
-    if (snapshot && Array.isArray(snapshot.items) && snapshot.items.length) {
+    const snapshot = window.__NEWS_SNAPSHOT__?.[source.key];
+    if (Array.isArray(snapshot?.items) && snapshot.items.length) {
       source.data = snapshot;
-      source.fallback = true;
+      source.snapshot = true;
       source.render(snapshot);
     }
   }
-  const results = await Promise.allSettled(sources.map((source) => fetchJSON(source.path)));
-  for (let i = 0; i < sources.length; i += 1) {
-    const source = sources[i];
-    const result = results[i];
-    if (result.status === 'fulfilled') {
-      source.data = result.value;
-      source.fallback = false;
-      source.render(result.value);
-    } else {
-      source.error = result.reason;
-      const fallbackKey = source.name === '财联社' ? 'cls' : source.name === '新浪财经' ? 'news' : 'ann';
-      const fallback = window.__NEWS_SNAPSHOT__ && window.__NEWS_SNAPSHOT__[fallbackKey];
-      if (source.data && source.fallback) {
-        source.error = null;
-      } else if (fallback && Array.isArray(fallback.items) && fallback.items.length) {
-        source.data = fallback;
-        source.fallback = true;
-        source.error = null;
-        source.render(fallback);
-      } else {
-        $(source.empty).innerHTML = `<div class="empty">${esc(source.name)}数据读取失败，请稍后重试</div>`;
-        if (source.name === '新浪财经') $('company').innerHTML = '<div class="empty">新浪财经数据读取失败，请稍后重试</div>';
-        const label = $(source.updated);
-        label.textContent = '读取失败';
-        label.classList.add('is-stale');
-        if (source.name === '新浪财经') {
-          $('company-updated').textContent = '读取失败';
-          $('company-updated').classList.add('is-stale');
-        }
-      }
+}
+
+async function readSource(source, manual) {
+  const file = source.key + '.json';
+  let latest = await fetchJSON('data/' + file).catch(() => null);
+  if (!latest || Date.now() - timestamp(latest.updated) > STALE_MS
+    || (manual && compareData(latest, source.data) <= 0)) {
+    const direct = await fetchJSON(REPO_DATA + file).catch(() => null);
+    if (direct && (!latest || compareData(direct, latest) > 0)) latest = direct;
+  }
+  source.readError = !latest;
+  const previous = source.data;
+  if (latest && (source.snapshot || !previous || compareData(latest, previous) > 0)) {
+    source.render(latest);
+    source.data = latest;
+    source.snapshot = false;
+  }
+  if (!source.data) {
+    for (const id of source.boxes) $(id).innerHTML = '<div class="empty">读取失败，请稍后重试</div>';
+    for (const id of source.labels) {
+      $(id).textContent = '读取失败';
+      $(id).classList.add('is-stale');
+    }
+  } else if (Date.now() - timestamp(source.data.updated) > STALE_MS) {
+    for (const id of source.labels) {
+      const el = $(id);
+      if (!el.classList.contains('is-stale')) el.textContent += ' · 更新延迟';
+      el.classList.add('is-stale');
     }
   }
-  setConnection(sources);
+  return timestamp(source.data?.updated) > timestamp(previous?.updated);
+}
+
+function refreshAll(manual = false) {
+  if (runningRefresh) return runningRefresh;
+  const btn = $('refresh-btn');
+  const label = $('refresh-label');
+  const pill = $('connection');
+  btn.disabled = true;
+  btn.classList.add('spinning');
+  label.textContent = '刷新中';
+  runningRefresh = Promise.allSettled(sources.map((source) => readSource(source, manual)))
+    .then((results) => {
+      const changes = results.filter((result) => result.status === 'fulfilled' && result.value).length;
+      const unread = sources.filter((source, i) => !source.data || source.readError || results[i].status === 'rejected');
+      const delayed = sources.some((source) => source.data && (
+        source.data.status === 'error' || Date.now() - timestamp(source.data.updated) > STALE_MS
+      ));
+      const partial = sources.some((source) => source.data?.status === 'partial');
+      pill.className = 'status-pill ' + (unread.length === sources.length ? 'err'
+        : unread.length || delayed || partial ? 'stale' : 'ok');
+      pill.textContent = unread.length === sources.length ? '读取失败 · 保留已有数据'
+        : unread.length ? '部分数据读取失败'
+        : manual && changes ? (delayed || partial ? '已刷新 · 部分来源待更新' : '已读取新数据')
+        : delayed ? (manual ? '暂无新数据 · 采集延迟' : '部分来源更新延迟')
+        : partial ? '部分来源尚未完整更新'
+        : manual ? '已检查 · 暂无新数据' : '数据更新正常';
+      pill.title = sources.map((source) => `${source.name}：${formatUpdated(source.data?.updated)}`).join('\n');
+    })
+    .finally(() => {
+      label.textContent = '刷新';
+      btn.classList.remove('spinning');
+      btn.disabled = false;
+      runningRefresh = undefined;
+    });
+  return runningRefresh;
 }
 
 function tickClock() {
@@ -469,21 +524,27 @@ function initSectionNav() {
 
 function init() {
   document.addEventListener('click', onFavClick);
-  $('refresh-btn').addEventListener('click', () => {
-    const btn = $('refresh-btn');
-    btn.classList.remove('spinning');
-    void btn.offsetWidth;
-    btn.classList.add('spinning');
-    refreshAll();
-    setTimeout(() => btn.classList.remove('spinning'), 800);
+  $('refresh-btn').addEventListener('click', () => refreshAll(true));
+  $('fav-toggle').addEventListener('click', () => {
+    renderFavs();
+    openDrawer('fav-drawer', 'fav-toggle', 'drawer-close');
   });
-  $('fav-toggle').addEventListener('click', openDrawer);
-  $('ann-toggle').addEventListener('click', openAnnDrawer);
+  $('ann-toggle').addEventListener('click', () => openDrawer('ann-drawer', 'ann-toggle', 'ann-drawer-close'));
   $('drawer-close').addEventListener('click', closeDrawer);
   $('ann-drawer-close').addEventListener('click', closeDrawer);
   $('drawer-overlay').addEventListener('click', closeDrawer);
   document.addEventListener('keydown', (e) => {
+    if (!activeDrawer) return;
     if (e.key === 'Escape') closeDrawer();
+    if (e.key === 'Tab') {
+      const controls = activeDrawer.drawer.querySelectorAll('button:not(:disabled), a[href]');
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if ((e.shiftKey && document.activeElement === first) || (!e.shiftKey && document.activeElement === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    }
   });
   $('clear-favs').addEventListener('click', () => {
     favs = [];
@@ -500,9 +561,11 @@ function init() {
   renderFavs();
   updateFavBadge();
   initSectionNav();
+  seedSnapshots();
   refreshAll();
   tickClock();
-  setInterval(refreshAll, 600000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshAll(); });
+  setInterval(() => { if (!document.hidden) refreshAll(); }, 120000);
   setInterval(tickClock, 1000);
 }
 

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f2f5f5">
   <title>财经快讯 · 市场资讯终端</title>
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <header class="topbar">
@@ -17,9 +17,9 @@
       </div>
     </div>
     <div class="top-right">
-      <button id="refresh-btn" class="refresh-btn" title="重新读取数据" aria-label="重新读取数据"><span class="r-arrow" aria-hidden="true">↻</span><span>刷新</span></button>
-      <button id="ann-toggle" class="ann-toggle"><span aria-hidden="true">▤</span> 公司公告</button>
-      <button id="fav-toggle" class="fav-toggle"><span aria-hidden="true">☆</span> 收藏 <span class="count" id="fav-count">0</span></button>
+      <button id="refresh-btn" class="refresh-btn" type="button"><span class="r-arrow" aria-hidden="true">↻</span><span id="refresh-label">刷新</span></button>
+      <button id="ann-toggle" class="ann-toggle" type="button" aria-controls="ann-drawer" aria-expanded="false"><span aria-hidden="true">▤</span> 公司公告</button>
+      <button id="fav-toggle" class="fav-toggle" type="button" aria-controls="fav-drawer" aria-expanded="false"><span aria-hidden="true">☆</span> 收藏 <span class="count" id="fav-count">0</span></button>
       <div class="status-pill" id="connection" role="status" aria-live="polite">正在读取</div>
       <div class="clock" id="clock">本地 --:--:--</div>
     </div>
@@ -64,9 +64,9 @@
   </footer>
 
   <div class="drawer-overlay" id="drawer-overlay"></div>
-  <aside class="drawer" id="fav-drawer" aria-hidden="true">
+  <aside class="drawer" id="fav-drawer" role="dialog" aria-modal="true" aria-labelledby="fav-heading" aria-hidden="true" inert>
     <div class="drawer-head">
-      <h2>我的收藏</h2>
+      <h2 id="fav-heading">我的收藏</h2>
       <span class="drawer-count" id="fav-count-head">0 条</span>
       <button id="clear-favs" class="ghost-btn">清空</button>
       <button id="drawer-close" class="icon-btn" title="关闭">✕</button>
@@ -74,16 +74,16 @@
     <div class="news drawer-list" id="favs"></div>
   </aside>
 
-  <aside class="drawer" id="ann-drawer" aria-hidden="true">
+  <aside class="drawer" id="ann-drawer" role="dialog" aria-modal="true" aria-labelledby="ann-heading" aria-hidden="true" inert>
     <div class="drawer-head">
-      <h2>公司公告</h2>
+      <h2 id="ann-heading">公司公告</h2>
       <span class="drawer-count" id="ann-updated">--</span>
       <button id="ann-drawer-close" class="icon-btn" title="关闭">✕</button>
     </div>
-    <div class="ann-list drawer-list" id="announcements"></div>
+    <div class="ann-list drawer-list" id="announcements"><div class="empty">正在读取公告</div></div>
   </aside>
 
   <script src="snapshot.js?v=1"></script>
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@ name: fetch-news
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "4,14,24,34,44,54 * * * *"
   workflow_dispatch: {}
   push:
     paths-ignore:
@@ -10,6 +10,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: fetch-news-main
+  cancel-in-progress: false
 
 jobs:
   fetch:

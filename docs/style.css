@@ -81,7 +81,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--teal); outline-
 .refresh-btn:hover, .ann-toggle:hover, .fav-toggle:hover { background: var(--surface-soft); border-color: #9eafac; }
 .refresh-btn { color: var(--teal); }
 .refresh-btn .r-arrow { display: inline-block; font-size: 19px; line-height: 1; }
-.refresh-btn.spinning .r-arrow { animation: spin .7s linear; }
+.refresh-btn.spinning .r-arrow { animation: spin .7s linear infinite; }
+.refresh-btn:disabled { cursor: progress; opacity: .75; }
 .ann-toggle > span { color: var(--teal); font-size: 17px; line-height: 1; }
 .fav-toggle > span:first-child { color: var(--gold); font-size: 17px; line-height: 1; }
 .count {
@@ -292,13 +293,15 @@ main {
 .filter-btn.active .filter-count { color: var(--teal); }
 
 .ann-list { display: flex; flex-direction: column; }
-.ann-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
-.ann-date { flex: 0 0 40px; padding-top: 2px; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.ann-item { display: flex; align-items: flex-start; gap: 10px; padding: 12px 2px; border-bottom: 1px solid var(--line); }
+.ann-item > .news-time { flex: 0 0 42px; }
 .ann-body { flex: 1; min-width: 0; }
-.ann-title { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.ann-title { font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
 .ann-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 5px; color: var(--muted); font-size: 10px; }
 .ann-company { color: #506066; }
 .ann-cat { padding: 1px 5px; border-radius: 3px; background: var(--teal-soft); color: var(--teal); font-size: 9px; }
+.ann-open { display: inline-flex; align-items: center; min-height: 28px; color: var(--teal); font-size: 12px; font-weight: 600; text-underline-offset: 3px; }
+body.drawer-visible { overflow: hidden; }
 
 .drawer-overlay {
   position: fixed;
@@ -327,6 +330,9 @@ main {
 .drawer.open { transform: translateX(0); }
 .drawer-head { display: flex; align-items: center; gap: 10px; padding: 16px; border-bottom: 1px solid var(--line); }
 .drawer-head h2 { margin: 0; font-size: 15px; }
+#ann-drawer .drawer-head h2 { white-space: nowrap; }
+#ann-updated { white-space: normal; line-height: 1.4; }
+#ann-drawer-close { flex-shrink: 0; }
 .drawer-count { color: var(--muted); font-size: 11px; }
 .drawer-head .ghost-btn { margin-left: auto; }
 .ghost-btn { padding: 6px 9px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface); color: var(--muted); cursor: pointer; font-size: 11px; }

@@ -93,6 +93,14 @@ def mark_source_failure(name, error):
     save_json(name, existing)
 
 
+def save_collection(name, items, partial=""):
+    metadata = source_metadata()
+    if partial:
+        metadata.update(status="partial", last_error=partial)
+        print(f"{name}: {partial}")
+    save_json(name, {**metadata, "items": items})
+
+
 def cls_sign(params):
     qs = "&".join(f"{k}={v}" for k, v in sorted(params, key=lambda x: x[0]))
     sha1_hex = hashlib.sha1(qs.encode("utf-8")).hexdigest()
@@ -120,11 +128,17 @@ def update_cls():
     now = time.time()
     cutoff = now - 86400
     last = ""
-    reached_cutoff = False
-    for _ in range(32):
-        roll = fetch_cls_page(last)
+    partial = "市场热度已更新，补采达到分页上限"
+    for page in range(1, 33):
+        try:
+            roll = fetch_cls_page(last)
+        except Exception:
+            if page == 1:
+                raise
+            partial = f"市场热度已部分更新，第 {page} 页读取失败"
+            break
         if not roll:
-            reached_cutoff = True
+            partial = ""
             break
         cts = []
         for it in roll:
@@ -147,17 +161,21 @@ def update_cls():
                 "url": f"https://www.cls.cn/detail/{rid}",
             }
         if not cts:
-            raise RuntimeError("财联社分页未返回有效时间字段")
+            if page == 1:
+                raise RuntimeError("财联社分页未返回有效时间字段")
+            partial = f"市场热度已部分更新，第 {page} 页缺少时间"
+            break
         oldest = min(cts)
         if oldest < cutoff:
-            reached_cutoff = True
+            partial = ""
+            break
+        if last and oldest >= int(last):
+            partial = "市场热度已部分更新，分页未返回更早记录"
             break
         last = str(oldest)
-    if not reached_cutoff:
-        raise RuntimeError("财联社补采集达到分页上限，数据可能不完整")
     items = [v for v in store.values() if now - v["ctime"] <= 86400]
     items.sort(key=lambda x: x["reading_num"], reverse=True)
-    save_json("cls.json", {**source_metadata(), "items": items[:30]})
+    save_collection("cls.json", items[:30], partial)
 
 
 def fetch_sina_page(page, n=100):
@@ -241,11 +259,17 @@ def update_sina():
     existing = load_json("news.json", {"items": []})
     store = {x["id"]: x for x in existing.get("items", [])}
     cutoff = (datetime.now(TZ) - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
-    reached_end = False
+    partial = "快讯已更新，补采达到分页上限"
     for page in range(1, 21):
-        feed = fetch_sina_page(page)
+        try:
+            feed = fetch_sina_page(page)
+        except Exception:
+            if page == 1:
+                raise
+            partial = f"快讯已部分更新，第 {page} 页读取失败"
+            break
         if not feed:
-            reached_end = True
+            partial = ""
             break
         page_times = []
         for it in feed:
@@ -254,14 +278,9 @@ def update_sina():
                 store[item["id"]] = item
                 if item["time"]:
                     page_times.append(item["time"])
-        if page_times and min(page_times) < cutoff:
-            reached_end = True
+        if (page_times and min(page_times) < cutoff) or len(feed) < 100:
+            partial = ""
             break
-        if len(feed) < 100:
-            reached_end = True
-            break
-    if not reached_end:
-        raise RuntimeError("新浪快讯补采集达到分页上限，数据可能不完整")
     for source, urls in COMMUNITY_FEEDS:
         feed_items = None
         errors = []
@@ -280,25 +299,43 @@ def update_sina():
         print(f"社区源 {source}: OK")
     items = [v for v in store.values() if v["time"] >= cutoff]
     items.sort(key=lambda x: x["time"], reverse=True)
-    save_json("news.json", {**source_metadata(), "items": items})
+    save_collection("news.json", items, partial)
 
 
 def update_ann():
     existing = load_json("ann.json", {"items": []})
     store = {x["id"]: x for x in existing.get("items", [])}
     cutoff = (datetime.now(TZ) - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
-    reached_end = False
-    for page in range(1, 11):
+    seen = set()
+    partial = "已更新已取得的公告，补采达到分页上限"
+    for page in range(1, 21):
         url = (
             "https://np-anotice-stock.eastmoney.com/api/security/ann"
-            f"?sr=-1&page_size=40&page_index={page}&ann_type=A&client_source=web&f_node=0&s_node=0"
+            f"?sr=-1&page_size=50&page_index={page}&ann_type=A&client_source=web&f_node=0&s_node=0"
         )
-        raw = http_get(url, "https://data.eastmoney.com/")
-        data = json.loads(raw.decode("utf-8", "replace"))
-        rows = (data.get("data") or {}).get("list") or []
-        if not rows:
-            reached_end = True
+        try:
+            raw = http_get(url, "https://data.eastmoney.com/", timeout=10)
+            data = json.loads(raw.decode("utf-8", "replace"))
+            payload = data.get("data") or {}
+            rows = payload.get("list")
+            if not isinstance(rows, list):
+                raise ValueError("公告接口未返回列表")
+        except Exception as exc:
+            if not seen:
+                raise
+            partial = f"已更新已取得的公告，第 {page} 页读取失败"
+            print(f"公告第 {page} 页读取失败: {exc}")
             break
+        if not rows:
+            partial = ""
+            break
+        page_ids = {it.get("art_code") for it in rows if it.get("art_code")}
+        if not page_ids - seen:
+            if not seen:
+                raise ValueError("公告接口未返回有效编号")
+            partial = "公告接口重复返回同一页"
+            break
+        seen.update(page_ids)
         page_times = []
         for it in rows:
             codes = it.get("codes") or []
@@ -308,8 +345,8 @@ def update_ann():
             category = cols[0].get("column_name", "") if cols else ""
             art = it.get("art_code") or ""
             date = (it.get("notice_date") or "")[:10]
-            display_time = (it.get("display_time") or "")[:19]
-            if display_time:
+            display_time = (it.get("display_time") or "")[:19].replace("T", " ")
+            if len(display_time) >= 16:
                 page_times.append(display_time)
             if not art:
                 continue
@@ -320,20 +357,25 @@ def update_ann():
                 "code": code,
                 "category": category,
                 "date": date,
-                "time": (it.get("display_time") or "")[:16],
-                "url": f"https://pdf.dfcfw.com/pdf/H2_{art}_1.pdf",
+                "time": display_time[:16],
+                "url": f"https://data.eastmoney.com/notices/detail/{code}/{art}.html"
+                if re.fullmatch(r"\d{6}", code) and re.fullmatch(r"AN\d+", art)
+                else f"https://pdf.dfcfw.com/pdf/H2_{art}_1.pdf",
             }
-        if page_times and min(page_times) < cutoff:
-            reached_end = True
+        total = payload.get("total_hits")
+        if (page_times and min(page_times) < cutoff) or (
+            str(total).isdigit() and len(seen) >= int(total)
+        ):
+            partial = ""
             break
-        if len(rows) < 40:
-            reached_end = True
-            break
-    if not reached_end:
-        raise RuntimeError("东方财富公告补采集达到分页上限，数据可能不完整")
-    items = [v for v in store.values() if v.get("time") and v["time"] >= cutoff[:16]]
-    items.sort(key=lambda x: x["time"], reverse=True)
-    save_json("ann.json", {**source_metadata(), "items": items})
+    items = [
+        v for v in store.values()
+        if (v.get("time") or v.get("date", "")) >= (
+            cutoff[:16] if v.get("time") else cutoff[:10]
+        )
+    ]
+    items.sort(key=lambda x: x.get("time") or x.get("date", ""), reverse=True)
+    save_collection("ann.json", items, partial)
 
 
 def main():
