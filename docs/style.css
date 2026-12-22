@@ -48,16 +48,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--teal); outline-
 
 .brand { display: flex; align-items: center; gap: 12px; min-width: 220px; }
 .logo {
-  display: grid;
-  place-items: center;
+  display: block;
+  flex: none;
   width: 40px;
   height: 40px;
-  border-radius: 6px;
-  background: var(--teal);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0;
 }
 .brand h1 { margin: 0; font-size: 19px; line-height: 1.2; font-weight: 700; }
 .sub { margin-top: 4px; color: var(--muted); font-size: 12px; }
