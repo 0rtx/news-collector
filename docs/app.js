@@ -111,7 +111,7 @@ async function fetchJSON(path) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 6500);
   try {
-    const res = await fetch(path + '?t=' + Date.now(), { cache: 'no-store', signal: controller.signal });
+    const res = await fetch(path, { cache: 'no-cache', signal: controller.signal });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     if (!Array.isArray(data?.items) || !timestamp(data.updated || data.last_attempt)) {
