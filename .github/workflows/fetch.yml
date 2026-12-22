@@ -3,7 +3,16 @@ name: fetch-news
 on:
   schedule:
     - cron: "4,14,24,34,44,54 * * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      history_days:
+        description: "7x24 快讯历史回填天数"
+        type: choice
+        options:
+          - "1"
+          - "7"
+        default: "1"
+        required: true
   push:
     paths-ignore:
       - "docs/data/**"
@@ -26,6 +35,8 @@ jobs:
       - name: 抓取新闻数据
         id: fetch
         run: python scripts/fetch_data.py
+        env:
+          NEWS_BACKFILL_DAYS: ${{ github.event_name == 'workflow_dispatch' && inputs.history_days || '1' }}
         continue-on-error: true
       - name: 提交数据
         if: always()

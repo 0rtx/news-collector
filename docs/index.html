@@ -8,7 +8,7 @@
   <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="icon" href="favicon.svg" type="image/svg+xml" sizes="any">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
   <header class="topbar">
@@ -54,8 +54,21 @@
 
     <section class="panel news-panel" id="panel-news" role="tabpanel" aria-labelledby="tab-news">
       <div class="panel-head">
-        <div class="panel-title"><h2>7×24 快讯</h2><span class="panel-sub">新浪财经 · 36氪 · 金十数据 · 近24小时</span></div>
+        <div class="panel-title"><h2>7×24 快讯</h2><span class="panel-sub">新浪财经 · 36氪 · 金十数据 · 最长保留7天</span></div>
         <span class="updated" id="news-updated">--</span>
+      </div>
+      <div class="time-window">
+        <span class="time-window-label">时间窗口</span>
+        <div class="time-window-options" role="group" aria-label="快讯时间范围">
+          <button type="button" class="time-window-btn" data-window="1" aria-pressed="false">24小时</button>
+          <button type="button" class="time-window-btn" data-window="3" aria-pressed="false">3天</button>
+          <button type="button" class="time-window-btn active" data-window="7" aria-pressed="true">7天</button>
+        </div>
+        <label class="time-window-date">
+          <span>指定日期</span>
+          <input id="news-date" type="date" aria-label="按指定日期筛选快讯">
+        </label>
+        <span class="time-window-count" id="news-window-count" role="status" aria-live="polite"></span>
       </div>
       <div class="news-filters" id="news-filters"></div>
       <div class="news" id="news"></div>
@@ -87,6 +100,6 @@
   </aside>
 
   <script src="snapshot.js?v=1"></script>
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

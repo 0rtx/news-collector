@@ -9,7 +9,10 @@ let companyShown = 0;
 let otherShown = 0;
 const NEWS_CHUNK = 100;
 let currentFilter = '全部';
+let timeWindowDays = 7;
+let selectedNewsDate = '';
 const STALE_MS = 25 * 60 * 1000;
+const NEWS_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const REPO_DATA = 'https://raw.githubusercontent.com/0rtx/news-collector/main/docs/data/';
 let runningRefresh;
 let activeDrawer;
@@ -167,8 +170,77 @@ function hasTag(it, tag) {
 }
 
 function filteredOther() {
-  if (currentFilter === '全部') return newsOther;
-  return newsOther.filter((it) => hasTag(it, currentFilter));
+  const inWindow = windowNews();
+  return currentFilter === '全部' ? inWindow : inWindow.filter((it) => hasTag(it, currentFilter));
+}
+
+function windowNews() {
+  const now = Date.now();
+  return newsOther.filter((it) => {
+    const time = timestamp(it.time);
+    if (!time) return false;
+    if (selectedNewsDate) {
+      const start = Date.parse(selectedNewsDate + 'T00:00:00+08:00');
+      return time >= start && time < start + 24 * 60 * 60 * 1000;
+    }
+    return time >= now - timeWindowDays * 24 * 60 * 60 * 1000 && time <= now;
+  });
+}
+
+function beijingDate(time) {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date(time));
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function updateNewsDateBounds() {
+  const input = $('news-date');
+  const available = newsOther.map((item) => timestamp(item.time)).filter(Boolean);
+  input.max = beijingDate(Date.now());
+  input.min = beijingDate(Math.max(Date.now() - NEWS_RETENTION_MS, available.length ? Math.min(...available) : Date.now()));
+  if (selectedNewsDate && (selectedNewsDate < input.min || selectedNewsDate > input.max)) {
+    selectedNewsDate = '';
+  }
+  input.value = selectedNewsDate;
+}
+
+function updateWindowSummary(items) {
+  const summary = $('news-window-count');
+  const label = selectedNewsDate ? selectedNewsDate.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$2-$3')
+    : `最近${timeWindowDays}天`;
+  const oldest = items.reduce((min, item) => {
+    const value = timestamp(item.time);
+    return value && value < min ? value : min;
+  }, Infinity);
+  summary.textContent = items.length
+    ? `${label} · ${items.length.toLocaleString('zh-CN')} 条 · 最早 ${beijingDate(oldest).slice(5)}`
+    : `${label} · 暂无快讯`;
+}
+
+function initTimeWindow() {
+  document.querySelectorAll('.time-window-btn').forEach((button) => {
+    button.addEventListener('click', () => {
+      selectedNewsDate = '';
+      timeWindowDays = Number(button.dataset.window);
+      document.querySelectorAll('.time-window-btn').forEach((item) => {
+        const active = item === button;
+        item.classList.toggle('active', active);
+        item.setAttribute('aria-pressed', String(active));
+      });
+      $('news-date').value = '';
+      renderNewsFilters();
+    });
+  });
+  $('news-date').addEventListener('change', (event) => {
+    selectedNewsDate = event.target.value;
+    document.querySelectorAll('.time-window-btn').forEach((item) => {
+      item.classList.remove('active');
+      item.setAttribute('aria-pressed', 'false');
+    });
+    renderNewsFilters();
+  });
 }
 
 function appendCompanyChunk() {
@@ -241,7 +313,8 @@ function updateOtherMore() {
 function renderNewsFilters() {
   const box = $('news-filters');
   const counts = new Map();
-  for (const item of newsOther) {
+  const inWindow = windowNews();
+  for (const item of inWindow) {
     for (const tag of new Set(item.tags || [])) {
       if (tag && tag !== '公司') counts.set(tag, (counts.get(tag) || 0) + 1);
     }
@@ -252,17 +325,18 @@ function renderNewsFilters() {
   for (const c of cats) {
     const btn = document.createElement('button');
     btn.className = 'filter-btn' + (c === currentFilter ? ' active' : '');
-    const count = c === '全部' ? newsOther.length : counts.get(c);
+    const count = c === '全部' ? inWindow.length : counts.get(c);
     btn.innerHTML = `${esc(c)}<span class="filter-count">${count}</span>`;
     btn.addEventListener('click', () => {
       currentFilter = c;
-      otherShown = 0;
-      $('news').innerHTML = '';
-      appendOtherChunk();
       renderNewsFilters();
     });
     box.appendChild(btn);
   }
+  otherShown = 0;
+  $('news').innerHTML = '';
+  appendOtherChunk();
+  updateWindowSummary(inWindow);
 }
 
 function renderCompany(data) {
@@ -277,10 +351,8 @@ function renderCompany(data) {
 function renderNews(data) {
   const items = (data && data.items) || [];
   newsOther = items.filter((it) => !hasTag(it, '公司'));
-  otherShown = 0;
-  $('news').innerHTML = '';
+  updateNewsDateBounds();
   renderNewsFilters();
-  appendOtherChunk();
   setUpdated('news-updated', data, newsOther.length);
 }
 
@@ -561,6 +633,7 @@ function init() {
   renderFavs();
   updateFavBadge();
   initSectionNav();
+  initTimeWindow();
   seedSnapshots();
   refreshAll();
   tickClock();

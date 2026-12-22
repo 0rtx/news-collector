@@ -24,6 +24,8 @@ import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Asia/Shanghai")
+NEWS_RETENTION_DAYS = 7
+NEWS_PAGE_LIMIT = 140
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(BASE, "docs", "data")
@@ -93,12 +95,12 @@ def mark_source_failure(name, error):
     save_json(name, existing)
 
 
-def save_collection(name, items, partial=""):
-    metadata = source_metadata()
+def save_collection(name, items, partial="", **metadata):
+    details = source_metadata()
     if partial:
-        metadata.update(status="partial", last_error=partial)
+        details.update(status="partial", last_error=partial)
         print(f"{name}: {partial}")
-    save_json(name, {**metadata, "items": items})
+    save_json(name, {**details, **metadata, "items": items})
 
 
 def cls_sign(params):
@@ -178,11 +180,18 @@ def update_cls():
     save_collection("cls.json", items[:30], partial)
 
 
-def fetch_sina_page(page, n=100):
-    url = (
-        f"https://zhibo.sina.com.cn/api/zhibo/feed"
-        f"?page={page}&page_size={n}&zhibo_id=152&tag_id=0&dire=f&dpc=1"
-    )
+def fetch_sina_page(page=1, n=100, before_id=None):
+    params = {
+        "page": page,
+        "page_size": n,
+        "zhibo_id": 152,
+        "tag_id": 0,
+        "dire": "f",
+        "dpc": 1,
+    }
+    if before_id is not None:
+        params.update(id=before_id, type=1)
+    url = "https://zhibo.sina.com.cn/api/zhibo/feed?" + urllib.parse.urlencode(params)
     raw = http_get(url, "https://finance.sina.com.cn")
     data = json.loads(raw.decode("utf-8", "replace"))
     return data["result"]["data"]["feed"]["list"]
@@ -255,30 +264,59 @@ def fetch_community_feed(source, url):
     return items
 
 
-def update_sina():
+def update_sina(backfill_days=None):
+    if backfill_days is None:
+        backfill_days = int(os.environ.get("NEWS_BACKFILL_DAYS", "1"))
+    if not 1 <= backfill_days <= NEWS_RETENTION_DAYS:
+        raise ValueError(f"NEWS_BACKFILL_DAYS must be between 1 and {NEWS_RETENTION_DAYS}")
     existing = load_json("news.json", {"items": []})
     store = {x["id"]: x for x in existing.get("items", [])}
-    cutoff = (datetime.now(TZ) - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
-    partial = "快讯已更新，补采达到分页上限"
-    for page in range(1, 21):
-        try:
-            feed = fetch_sina_page(page)
-        except Exception:
-            if page == 1:
-                raise
-            partial = f"快讯已部分更新，第 {page} 页读取失败"
+    scan_cutoff = (datetime.now(TZ) - timedelta(days=backfill_days)).strftime("%Y-%m-%d %H:%M:%S")
+    retention_cutoff = (datetime.now(TZ) - timedelta(days=NEWS_RETENTION_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+    partial = f"快讯已更新，补采达到 {NEWS_PAGE_LIMIT} 页上限"
+    previous_page_ids = None
+    cursor_id = None
+    for page in range(1, NEWS_PAGE_LIMIT + 1):
+        feed = None
+        for attempt in range(3):
+            try:
+                feed = fetch_sina_page(1, before_id=cursor_id)
+                break
+            except Exception as exc:
+                if attempt < 2:
+                    time.sleep(attempt + 1)
+                    continue
+                if page == 1:
+                    raise
+                partial = f"快讯已部分更新，第 {page} 页连续读取失败: {exc}"
+        if feed is None:
             break
         if not feed:
             partial = ""
             break
         page_times = []
+        page_ids = set()
         for it in feed:
             item = parse_sina_item(it)
             if item["id"] is not None:
+                page_ids.add(str(item["id"]))
                 store[item["id"]] = item
                 if item["time"]:
                     page_times.append(item["time"])
-        if (page_times and min(page_times) < cutoff) or len(feed) < 100:
+        if previous_page_ids and page_ids == previous_page_ids:
+            partial = f"新浪快讯接口重复返回数据，第 {page} 页后停止补采"
+            break
+        previous_page_ids = page_ids
+        numeric_ids = [int(item_id) for item_id in page_ids if item_id.isdigit()]
+        if not numeric_ids:
+            partial = f"新浪快讯第 {page} 页未返回可用翻页标识"
+            break
+        next_cursor = min(numeric_ids)
+        if cursor_id is not None and next_cursor >= cursor_id:
+            partial = f"新浪快讯翻页标识未推进，第 {page} 页后停止补采"
+            break
+        cursor_id = next_cursor
+        if (page_times and min(page_times) < scan_cutoff) or len(feed) < 100:
             partial = ""
             break
     for source, urls in COMMUNITY_FEEDS:
@@ -294,12 +332,14 @@ def update_sina():
             print(f"社区源 {source}: SKIPPED ({'; '.join(errors)})")
             continue
         for item in feed_items:
-            if item["time"] and item["time"] >= cutoff:
+            if item["time"] and item["time"] >= retention_cutoff:
                 store[item["id"]] = item
         print(f"社区源 {source}: OK")
-    items = [v for v in store.values() if v["time"] >= cutoff]
+    items = [v for v in store.values() if v["time"] >= retention_cutoff]
     items.sort(key=lambda x: x["time"], reverse=True)
-    save_collection("news.json", items, partial)
+    save_collection(
+        "news.json", items, partial, retention_days=NEWS_RETENTION_DAYS
+    )
 
 
 def update_ann():

@@ -225,6 +225,68 @@ main {
   white-space: nowrap;
 }
 .news-src { margin-left: 6px; color: var(--muted); font-size: 10px; }
+.time-window {
+  position: sticky;
+  top: 72px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px 10px;
+  margin: 0 -2px;
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(255, 255, 255, .98);
+}
+.time-window-label, .time-window-date > span {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.time-window-options {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface-soft);
+}
+.time-window-btn {
+  min-height: 29px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.time-window-btn:hover { color: var(--ink); background: #edf2f1; }
+.time-window-btn.active { background: var(--teal); color: #fff; }
+.time-window-date { display: inline-flex; align-items: center; gap: 6px; }
+.time-window-date input {
+  width: 137px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+}
+.time-window-date input:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+.time-window-count {
+  min-width: 0;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
 .fav-btn {
   display: grid;
   place-items: center;
@@ -420,6 +482,19 @@ footer { max-width: 1480px; margin: 0 auto; padding: 0 28px 24px; color: var(--m
   .panel-title h2 { font-size: 15px; }
   .panel-sub { max-width: 100%; line-height: 1.45; }
   .updated { width: 100%; margin-left: 0; white-space: normal; }
+  .time-window {
+    top: 0;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 6px 8px;
+    margin: 0 -2px;
+    padding: 8px 2px;
+  }
+  .time-window-options { justify-self: start; }
+  .time-window-btn { min-height: 32px; padding: 0 10px; font-size: 12px; }
+  .time-window-date { min-width: 0; }
+  .time-window-date input { width: min(138px, 36vw); height: 34px; }
+  .time-window-count { overflow: hidden; text-overflow: ellipsis; font-size: 9px; }
   .news-panel .news { display: flex; }
   .important-panel, .company-panel { max-height: none; overflow: visible; }
   .news-filters { margin-bottom: 4px; }
